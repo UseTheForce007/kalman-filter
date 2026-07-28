@@ -6,7 +6,9 @@
 
 class EKF {
 public:
-    EKF(double init_x, double init_y, double init_theta, double t0);
+    EKF(double init_x, double init_y, double init_theta, double t0,
+        const Eigen::Matrix3d& Q,
+        const Eigen::Matrix2d& R);
 
     void predict(double v, double omega, double dt);
     void update(int landmark_id, double range, double bearing,
@@ -18,6 +20,8 @@ private:
     double t_;
     Eigen::Vector3d x_;
     Eigen::Matrix3d P_;
+    Eigen::Matrix3d Q_;
+    Eigen::Matrix2d R_;
 };
 
 #endif

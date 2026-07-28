@@ -52,7 +52,8 @@ std::map<int, int> parseBarcodes(const std::string& path) {
         if (isComment(line)) continue;
         auto vals = parseDoubles(line);
         if (vals.size() < 2) continue;
-        result[static_cast<int>(vals[0])] = static_cast<int>(vals[1]);
+        // Map barcode -> subject id so measurement barcode values can be looked up
+        result[static_cast<int>(vals[1])] = static_cast<int>(vals[0]);
     }
     return result;
 }

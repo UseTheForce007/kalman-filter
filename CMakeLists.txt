@@ -15,7 +15,7 @@ add_library(kalman_parser
 target_include_directories(kalman_parser PUBLIC include)
 target_link_libraries(kalman_parser PUBLIC Eigen3::Eigen)
 
-option(BUILD_EXAMPLES "Build example programs" OFF)
+option(BUILD_EXAMPLES "Build example programs" ON)
 
 if(BUILD_EXAMPLES)
     add_executable(kalman_example src/main.cpp)

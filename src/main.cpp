@@ -1,46 +1,70 @@
+#include "ekf.h"
 #include "parser.h"
+#include <algorithm>
+#include <fstream>
 #include <iomanip>
 #include <iostream>
 
 int main() {
-    Dataset ds = loadDataset("data/MRCLAM_Dataset9");
-    std::cout << "Loaded " << ds.landmarks.size() << " landmarks\n";
-    for (auto& [id, robot] : ds.robots) {
-        std::cout << "Robot " << id << ": "
-                  << robot.measurements.size() << " measurements, "
-                  << robot.odometry.size() << " odometry, "
-                  << robot.groundtruth.size() << " groundtruth\n";
+  Dataset ds = loadDataset("data/MRCLAM_Dataset9");
+
+  int robot_id = 1;
+  auto &robot = ds.robots.at(robot_id);
+  auto events = buildEventQueue(robot);
+
+  if (events.empty()) return 1;
+
+  double t0 = getTime(events.front());
+
+  auto gt_it = std::upper_bound(
+      robot.groundtruth.begin(), robot.groundtruth.end(), t0,
+      [](double t, const Groundtruth &g) { return t < g.time; });
+  if (gt_it != robot.groundtruth.begin()) --gt_it;
+  const auto &gt0 = *gt_it;
+
+  Eigen::Matrix3d Q = Eigen::Matrix3d::Zero();
+  Q(0, 0) = 0.1;
+  Q(1, 1) = 0.1;
+  Q(2, 2) = 0.05;
+
+  Eigen::Matrix2d R = Eigen::Matrix2d::Zero();
+  R(0, 0) = 0.1;
+  R(1, 1) = 0.01;
+
+  EKF ekf(gt0.x, gt0.y, gt0.theta, t0, Q, R);
+
+  std::ofstream csv("ekf_output.csv");
+  csv << std::fixed << std::setprecision(6);
+  csv << "time,type,x,y,theta\n";
+
+  csv << t0 << ",init," << gt0.x << "," << gt0.y << "," << gt0.theta << "\n";
+
+  double last_t = t0;
+
+  for (const auto &e : events) {
+    double t = getTime(e);
+    double dt = t - last_t;
+    last_t = t;
+
+    if (std::holds_alternative<Odometry>(e)) {
+      auto &o = std::get<Odometry>(e);
+      ekf.predict(o.forward_vel, o.angular_vel, dt);
+    } else {
+      auto &m = std::get<Measurement>(e);
+      auto barcode_it = ds.barcodes.find(m.subject_id);
+      if (barcode_it != ds.barcodes.end()) {
+        ekf.update(barcode_it->second, m.range, m.bearing, ds.landmarks);
+      }
     }
 
-    auto events = buildEventQueue(ds.robots.at(1));
-    double t0 = getTime(events.front());
-    std::cout << "\nRobot 1 event queue: " << events.size() << " events\n";
-    std::cout << "Duration: " << std::fixed << std::setprecision(2)
-              << (getTime(events.back()) - t0) << " seconds\n";
+    auto est = ekf.estimate();
+    csv << t << ","
+        << (std::holds_alternative<Odometry>(e) ? "odom" : "meas") << ","
+        << est.x << "," << est.y << "," << est.theta << "\n";
+  }
 
-    int odom_count = 0, meas_count = 0;
-    for (auto& e : events) {
-        if (std::holds_alternative<Odometry>(e)) odom_count++;
-        else meas_count++;
-    }
-    std::cout << "Odometry: " << odom_count
-              << ", Measurements: " << meas_count << "\n";
+  csv.close();
+  std::cout << "Wrote ekf_output.csv\n";
 
-    std::cout << "\nFirst 20 events (relative time):\n";
-    for (int i = 0; i < 20 && i < (int)events.size(); ++i) {
-        double rel = getTime(events[i]) - t0;
-        if (std::holds_alternative<Odometry>(events[i])) {
-            auto& o = std::get<Odometry>(events[i]);
-            std::cout << "  t=" << std::setprecision(3) << rel
-                      << "  ODOM  v=" << o.forward_vel
-                      << "  w=" << o.angular_vel << "\n";
-        } else {
-            auto& m = std::get<Measurement>(events[i]);
-            std::cout << "  t=" << std::setprecision(3) << rel
-                      << "  MEAS  id=" << m.subject_id
-                      << "  r=" << m.range << "  phi=" << m.bearing << "\n";
-        }
-    }
-
-    return 0;
+  return 0;
 }
